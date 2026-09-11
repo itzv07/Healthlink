@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
-from emergentintegrations.llm.chat import LlmChat, UserMessage
+from google import genai
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -18,7 +18,7 @@ DB_NAME = os.environ['DB_NAME']
 JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALG = os.environ.get('JWT_ALGORITHM', 'HS256')
 JWT_EXP_HOURS = int(os.environ.get('JWT_EXPIRE_HOURS', '24'))
-EMERGENT_LLM_KEY = os.environ.get('EMERGENT_LLM_KEY', '')
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -324,18 +324,35 @@ SYSTEM_PROMPTS = {
 
 @api.post("/ai/chat")
 async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
-    if not EMERGENT_LLM_KEY:
-        raise HTTPException(500, "AI not configured")
+    if not GEMINI_API_KEY:
+        raise HTTPException(500, "AI not configured — set GEMINI_API_KEY in .env")
     sys_prompt = SYSTEM_PROMPTS.get(req.mode, SYSTEM_PROMPTS["symptom"])
-    chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=req.session_id, system_message=sys_prompt).with_model("gemini", "gemini-3-flash-preview")
     # Save user message
     await db.chat_messages.insert_one({
         "id": str(uuid.uuid4()), "session_id": req.session_id, "user_id": user["id"],
         "role": "user", "content": req.message, "mode": req.mode, "created_at": now_iso(),
     })
     try:
-        resp = await chat.send_message(UserMessage(text=req.message))
-        reply = resp if isinstance(resp, str) else getattr(resp, "content", str(resp))
+        # Build conversation history from DB for context
+        history_docs = await db.chat_messages.find(
+            {"session_id": req.session_id, "user_id": user["id"]},
+            {"_id": 0}
+        ).sort("created_at", 1).to_list(100)
+        contents = []
+        for msg in history_docs:
+            role = "user" if msg["role"] == "user" else "model"
+            contents.append({"role": role, "parts": [{"text": msg["content"]}]})
+        # Call Gemini via official google-genai SDK
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        response = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=contents,
+            config={
+                "system_instruction": sys_prompt,
+                "max_output_tokens": 1024,
+            },
+        )
+        reply = response.text
     except Exception as e:
         logger.exception("AI error")
         raise HTTPException(500, f"AI error: {e}")

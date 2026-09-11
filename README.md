@@ -12,7 +12,7 @@ peer-to-peer video consultations, digital prescriptions, health tracking, and mo
 
 - **Backend**: FastAPI + Motor (MongoDB async) + PyJWT + bcrypt + WebSockets
 - **Frontend**: React 19 + React Router 7 + Tailwind + shadcn/ui + Phosphor Icons + Recharts + Sonner
-- **AI**: Emergent LLM key -> Gemini 3 Flash (`emergentintegrations`)
+- **AI**: Google Gemini API via official `google-genai` Python SDK (Gemini 2.0 Flash)
 - **Real-time**: Native WebRTC peer-to-peer with FastAPI WebSocket signaling
 
 ---
@@ -25,8 +25,6 @@ peer-to-peer video consultations, digital prescriptions, health tracking, and mo
 cd backend
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-# emergentintegrations is on a custom index:
-pip install emergentintegrations --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
 ```
 
 Create `backend/.env` (already included, edit as needed):
@@ -35,7 +33,7 @@ Create `backend/.env` (already included, edit as needed):
 MONGO_URL="mongodb://localhost:27017"
 DB_NAME="telehealth_db"
 CORS_ORIGINS="*"
-EMERGENT_LLM_KEY=your_key_here
+GEMINI_API_KEY=your_gemini_api_key_here
 JWT_SECRET=change_this_in_prod
 JWT_ALGORITHM=HS256
 JWT_EXPIRE_HOURS=24
@@ -136,8 +134,8 @@ telehealth-source/
 ## Environment Notes
 
 - MongoDB must be running locally on port 27017 (or set `MONGO_URL` to your cluster).
-- The default `EMERGENT_LLM_KEY` in this repo is a demo key with a shared budget; replace
-  with your own for production. AI endpoints affected: `/api/ai/chat`.
+- Get your free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
+  and set it as `GEMINI_API_KEY` in `backend/.env`. AI endpoints affected: `/api/ai/chat`.
 - WebRTC uses public STUN (`stun.l.google.com:19302`) only — for production, add a TURN
   server for NAT traversal in restricted networks.
 
