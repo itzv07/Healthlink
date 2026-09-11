@@ -1,0 +1,102 @@
+{
+  "theme": "LIGHT",
+  "archetype": "Organic & Earthy",
+  "typography": {
+    "headings": {
+      "fontFamily": "Outfit, sans-serif",
+      "weights": ["400", "500", "600", "700"],
+      "usage": "Use for all H1, H2, H3, H4. Use tracking-tight for H1/H2."
+    },
+    "body": {
+      "fontFamily": "Manrope, sans-serif",
+      "weights": ["400", "500"],
+      "usage": "Use for all paragraphs, labels, data tables, and standard UI text."
+    },
+    "scale": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter leading-none",
+      "h2": "text-3xl sm:text-4xl tracking-tight leading-tight",
+      "h3": "text-xl sm:text-2xl leading-snug",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm text-gray-500",
+      "overline": "text-xs font-semibold uppercase tracking-[0.2em] text-[#9CAF88]"
+    }
+  },
+  "colors": {
+    "background": "#F9FAFB",
+    "foreground": "#1F2937",
+    "primary": {
+      "DEFAULT": "#2F4F4F",
+      "hover": "#1B3B36",
+      "foreground": "#FFFFFF"
+    },
+    "secondary": {
+      "DEFAULT": "#E5E0D8",
+      "foreground": "#1F2937"
+    },
+    "accent": {
+      "DEFAULT": "#E2725B",
+      "foreground": "#FFFFFF"
+    },
+    "muted": {
+      "DEFAULT": "#F3F4F6",
+      "foreground": "#6B7280"
+    },
+    "border": "#E5E7EB",
+    "ring": "#9CAF88"
+  },
+  "layout": {
+    "marketing": {
+      "grid": "Bento Grid (Asymmetrical). grid-cols-1 md:grid-cols-12 gap-8.",
+      "spacing": "Generous. Use py-24 for sections. Use p-8 or p-12 for bento cards.",
+      "hero_overlay": "bg-white/30 with backdrop-blur-sm if text needs contrast, else direct text."
+    },
+    "dashboard": {
+      "grid": "Control Room Grid. Dense. grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4.",
+      "surfaces": "Flat solid. No shadows. 1px border. max rounded-xl.",
+      "sidebar": "Fixed width w-64, border-r border-[#E5E7EB], background #F9FAFB or white."
+    }
+  },
+  "components": {
+    "buttons": "Rounded-full or rounded-lg. No drop shadows. High contrast.",
+    "cards": "Flat design. border border-gray-200. rounded-xl. Hover: slightly shift bg color.",
+    "inputs": "Shadcn defaults but with border-gray-300, focus:ring-[#9CAF88].",
+    "icons": {
+      "library": "@phosphor-icons/react",
+      "installation": "yarn add @phosphor-icons/react"
+    }
+  },
+  "motion": {
+    "hover": "transition-colors duration-200 ease-in-out",
+    "page_transition": "framer-motion opacity fade in",
+    "marquee": "Use react-fast-marquee for a slow 'Editorial Ribbon' of partner clinics/sponsors"
+  },
+  "accessibility": {
+    "contrast": "Ensure minimum 4.5:1 for standard text against #F9FAFB. Use Deep Forest Green for primary actions.",
+    "focus": "focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#9CAF88]",
+    "testing": "All interactive elements MUST include data-testid attribute in kebab-case."
+  },
+  "media": {
+    "hero_consultation": {
+      "url": "https://images.unsplash.com/photo-1758691463606-1493d79cc577?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzN8MHwxfHNlYXJjaHwzfHx0ZWxlaGVhbHRoJTIwZG9jdG9yJTIwcGF0aWVudCUyMGNvbnN1bHRhdGlvbnxlbnwwfHx8fDE3ODE1MTU1OTR8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Doctor consulting patient online via laptop computer. Use for Landing Page Hero."
+    },
+    "clinic_interior": {
+      "url": "https://images.pexels.com/photos/7789616/pexels-photo-7789616.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Minimalist medical examination room. Use for About section or feature background."
+    },
+    "patient_mobile": {
+      "url": "https://images.unsplash.com/photo-1606166155766-87872211cd0e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDB8MHwxfHNlYXJjaHwyfHxwYXRpZW50JTIwdXNpbmclMjBtb2JpbGUlMjBwaG9uZSUyMGhlYWx0aHxlbnwwfHx8fDE3ODE1MTU1OTR8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Patient using mobile phone in hospital gown. Use for Patient Dashboard promo or mobile app feature section."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Implement multi-role auth (Admin, Doctor, Patient) routing to appropriate dashboards.",
+    "Apply Organic & Earthy color palette. DO NOT USE default Tailwind blue or purple.",
+    "Use Outfit for Headings and Manrope for Body.",
+    "Use @phosphor-icons/react for all icons.",
+    "Ensure all interactive elements have data-testid attributes.",
+    "Dashboards must be dense and cardless or use flat cards with 1px borders, no heavy shadows.",
+    "Footer must include credit: 'Built by Erla Venkatesh'.",
+    "Set up WebRTC for real-time video consultations."
+  ]
+}
