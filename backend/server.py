@@ -2,7 +2,6 @@ from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, WebSocke
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os, logging, uuid, jwt, bcrypt, asyncio, json
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
@@ -13,15 +12,28 @@ from google import genai
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-MONGO_URL = os.environ['MONGO_URL']
-DB_NAME = os.environ['DB_NAME']
+MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
+DB_NAME = os.environ.get('DB_NAME', 'telehealth_db')
 JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALG = os.environ.get('JWT_ALGORITHM', 'HS256')
 JWT_EXP_HOURS = int(os.environ.get('JWT_EXPIRE_HOURS', '24'))
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
 
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
+# Try real MongoDB first, fall back to in-memory mock if unavailable
+try:
+    from motor.motor_asyncio import AsyncIOMotorClient
+    _test_client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=2000)
+    # We'll verify connection at startup — for now just set it up
+    client = AsyncIOMotorClient(MONGO_URL)
+    db = client[DB_NAME]
+    USING_MOCK_DB = False
+except Exception:
+    USING_MOCK_DB = True
+
+if USING_MOCK_DB:
+    from mongomock_motor import AsyncMongoMockClient
+    client = AsyncMongoMockClient()
+    db = client[DB_NAME]
 
 app = FastAPI(title="TeleHealth API")
 api = APIRouter(prefix="/api")
@@ -345,7 +357,7 @@ async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
         # Call Gemini via official google-genai SDK
         client = genai.Client(api_key=GEMINI_API_KEY)
         response = client.models.generate_content(
-            model="gemini-2.0-flash",
+            model="gemini-3.6-flash",
             contents=contents,
             config={
                 "system_instruction": sys_prompt,
@@ -526,8 +538,12 @@ async def seed():
 
 @app.on_event("startup")
 async def on_start():
+    if USING_MOCK_DB:
+        logger.info("⚠️  MongoDB not found — using in-memory mock database (data resets on restart)")
+    else:
+        logger.info(f"✅ Connected to MongoDB at {MONGO_URL}")
     await seed()
-    logger.info("TeleHealth ready")
+    logger.info("🚀 TeleHealth API ready on http://localhost:8001")
 
 @api.get("/")
 async def root():

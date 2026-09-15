@@ -12,7 +12,7 @@ peer-to-peer video consultations, digital prescriptions, health tracking, and mo
 
 - **Backend**: FastAPI + Motor (MongoDB async) + PyJWT + bcrypt + WebSockets
 - **Frontend**: React 19 + React Router 7 + Tailwind + shadcn/ui + Phosphor Icons + Recharts + Sonner
-- **AI**: Google Gemini API via official `google-genai` Python SDK (Gemini 2.0 Flash)
+- **AI**: Google Gemini API via official `google-genai` Python SDK (Gemini 3.6 Flash)
 - **Real-time**: Native WebRTC peer-to-peer with FastAPI WebSocket signaling
 
 ---
