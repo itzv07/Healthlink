@@ -5,10 +5,10 @@ import { api } from "@/lib/api";
 import {
   Heartbeat, House, Calendar, VideoCamera, Pill, ChartLineUp,
   Brain, Bell, UsersThree, ShieldCheck, FileText, ChatCircleText,
-  SignOut, Stethoscope, Sparkle, ClipboardText
+  SignOut, Stethoscope, Sparkle, ClipboardText, MapPin
 } from "@phosphor-icons/react";
 
-const ICONS = { House, Calendar, VideoCamera, Pill, ChartLineUp, Brain, Bell, UsersThree, ShieldCheck, FileText, ChatCircleText, Stethoscope, Sparkle, ClipboardText };
+const ICONS = { House, Calendar, VideoCamera, Pill, ChartLineUp, Brain, Bell, UsersThree, ShieldCheck, FileText, ChatCircleText, Stethoscope, Sparkle, ClipboardText, MapPin };
 
 const NAVS = {
   admin: [
@@ -30,7 +30,7 @@ const NAVS = {
     { to: "/patient/risk", label: "Risk Calculator", icon: "Sparkle" },
     { to: "/patient/ai", label: "AI Symptom Check", icon: "Brain" },
     { to: "/patient/mental", label: "Mental Health", icon: "ChatCircleText" },
-    { to: "/patient/pharmacy", label: "Pharmacy", icon: "Pill" },
+    { to: "/patient/nearby", label: "Nearby Care", icon: "MapPin" },
     { to: "/patient/prescriptions", label: "Prescriptions", icon: "FileText" },
     { to: "/patient/reminders", label: "Reminders", icon: "Bell" },
   ],

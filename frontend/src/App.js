@@ -13,7 +13,7 @@ import { AdminOverview, AdminUsers, AdminAppointments, AdminFeedback } from "@/p
 import { DoctorOverview, DoctorAppointments, DoctorPatients, DoctorPrescriptions } from "@/pages/doctor/DoctorPages";
 import {
   PatientOverview, PatientAppointments, PatientHealth, PatientRisk,
-  PatientAI, PatientMental, PatientPharmacy, PatientPrescriptions, PatientReminders
+  PatientAI, PatientMental, PatientPharmacy, PatientNearbyCare, PatientPrescriptions, PatientReminders
 } from "@/pages/patient/PatientPages";
 
 function App() {
@@ -50,7 +50,8 @@ function App() {
             <Route path="risk" element={<PatientRisk />} />
             <Route path="ai" element={<PatientAI />} />
             <Route path="mental" element={<PatientMental />} />
-            <Route path="pharmacy" element={<PatientPharmacy />} />
+            <Route path="nearby" element={<PatientNearbyCare />} />
+            <Route path="pharmacy" element={<PatientNearbyCare />} />
             <Route path="prescriptions" element={<PatientPrescriptions />} />
             <Route path="reminders" element={<PatientReminders />} />
           </Route>

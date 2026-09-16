@@ -16,3 +16,10 @@ export const wsUrl = (path) => {
   const proto = u.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${u.host}/api${path}`;
 };
+
+export const getNearbyPlaces = async ({ latitude, longitude, radius = 5000, category = "pharmacy" }) => {
+  const { data } = await api.get("/locations/nearby", {
+    params: { lat: latitude, lon: longitude, radius, category }
+  });
+  return data;
+};

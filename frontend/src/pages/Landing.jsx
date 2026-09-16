@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 const FEATURES = [
   { icon: ChartLineUp, color: "#E2725B", title: "Risk Calculator", desc: "Cardiovascular & lifestyle risk in seconds" },
   { icon: Pulse,       color: "#2F4F4F", title: "Health Tracker", desc: "Track vitals, glucose, BP & more" },
-  { icon: Pill,        color: "#9CAF88", title: "Pharmacy",       desc: "Browse, order & refill medicines" },
+  { icon: Pill,        color: "#9CAF88", title: "Nearby Care",   desc: "Locate nearby pharmacies & medical centers" },
   { icon: Calendar,    color: "#1B3B36", title: "Appointments",   desc: "Book any specialist, anytime" },
   { icon: MagnifyingGlass, color: "#E2725B", title: "Disease Finder", desc: "AI symptom-to-condition analysis" },
   { icon: VideoCamera, color: "#2F4F4F", title: "Video Consult",  desc: "Encrypted peer-to-peer rooms" },

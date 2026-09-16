@@ -2,7 +2,8 @@ from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, WebSocke
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-import os, logging, uuid, jwt, bcrypt, asyncio, json
+import os, logging, uuid, jwt, bcrypt, asyncio, json, re, math
+import urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional, Dict, Any
@@ -18,6 +19,7 @@ JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALG = os.environ.get('JWT_ALGORITHM', 'HS256')
 JWT_EXP_HOURS = int(os.environ.get('JWT_EXPIRE_HOURS', '24'))
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+LATLNG_SERVER_KEY = os.environ.get('LATLNG_SERVER_KEY', '')
 
 # Try real MongoDB first, fall back to in-memory mock if unavailable
 try:
@@ -328,10 +330,43 @@ async def doctor_patients(user=Depends(require_roles("doctor", "admin"))):
     return docs
 
 # ---------------- AI Chat (Symptom checker / Mental health / Risk) ----------------
+def clean_ai_response(text: str) -> str:
+    """Removes markdown headers (#) and asterisks (*, **) to provide clean, legible plain text."""
+    if not text:
+        return ""
+    # Convert leading asterisk bullets to standard clean dash bullets
+    cleaned = re.sub(r"(?m)^([ \t]*)\*[ \t]+", r"\1- ", text)
+    # Remove markdown heading hashes (e.g. '### Heading' -> 'Heading')
+    cleaned = re.sub(r"(?m)^([ \t]*)#+[ \t]*", r"\1", cleaned)
+    # Remove bold and italic asterisks (e.g. '**text**' -> 'text', '*text*' -> 'text')
+    cleaned = re.sub(r"\*{1,3}(.*?)\*{1,3}", r"\1", cleaned)
+    # Strip any remaining stray '*' or '#' symbols
+    cleaned = cleaned.replace("*", "").replace("#", "")
+    # Normalize excessive newlines
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
 SYSTEM_PROMPTS = {
-    "symptom": "You are a careful, empathetic medical triage assistant for the TeleHealth platform. Given a patient's symptoms, list up to 3 likely conditions (with rough confidence %), red-flag warnings, self-care suggestions, and clearly recommend when to see a doctor. NEVER diagnose definitively. Be concise with bullet points.",
-    "mental": "You are 'Sage', a compassionate mental-wellness companion. Listen, validate feelings, and offer brief practical coping strategies (breathing, grounding, journaling). Encourage professional help when needed. Tone: warm, non-judgmental.",
-    "risk": "You are a cardiovascular risk advisor. Given user health metrics, explain the risk in plain language, identify modifiable factors, and suggest 3 concrete next steps. Be brief.",
+    "symptom": (
+        "You are a careful, empathetic medical triage assistant for the TeleHealth platform. "
+        "Given a patient's symptoms, list up to 3 likely conditions (with rough confidence %), "
+        "red-flag warnings, self-care suggestions, and clearly recommend when to see a doctor. "
+        "NEVER diagnose definitively. Be concise with clear points. "
+        "IMPORTANT FORMATTING RULE: Do NOT use markdown headers (no # symbols) and do NOT use asterisks (no * or ** symbols). "
+        "Write in clean plain text. For section titles, use plain capitalized text on its own line. "
+        "For bullet points, use hyphens (-) or standard numbers (1., 2., 3.). Never output # or * symbols."
+    ),
+    "mental": (
+        "You are 'Sage', a compassionate mental-wellness companion. Listen, validate feelings, "
+        "and offer brief practical coping strategies (breathing, grounding, journaling). "
+        "Encourage professional help when needed. Tone: warm, non-judgmental. "
+        "IMPORTANT FORMATTING RULE: Do NOT use markdown headers (#) or asterisks (* or **). Write in clean plain text without any # or * symbols."
+    ),
+    "risk": (
+        "You are a cardiovascular risk advisor. Given user health metrics, explain the risk in plain language, "
+        "identify modifiable factors, and suggest 3 concrete next steps. Be brief. "
+        "IMPORTANT FORMATTING RULE: Do NOT use markdown headers (#) or asterisks (* or **). Write in clean plain text without any # or * symbols."
+    ),
 }
 
 @api.post("/ai/chat")
@@ -364,7 +399,7 @@ async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
                 "max_output_tokens": 1024,
             },
         )
-        reply = response.text
+        reply = clean_ai_response(response.text or "")
     except Exception as e:
         logger.exception("AI error")
         raise HTTPException(500, f"AI error: {e}")
@@ -377,6 +412,9 @@ async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
 @api.get("/ai/history/{session_id}")
 async def chat_history(session_id: str, user=Depends(get_current_user)):
     docs = await db.chat_messages.find({"session_id": session_id, "user_id": user["id"]}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    for doc in docs:
+        if doc.get("role") == "assistant" and doc.get("content"):
+            doc["content"] = clean_ai_response(doc["content"])
     return docs
 
 # ---------------- Risk Calculator (rule-based + AI hint) ----------------
@@ -415,7 +453,154 @@ async def del_reminder(rid: str, user=Depends(require_roles("patient"))):
     await db.reminders.delete_one({"id": rid, "user_id": user["id"]})
     return {"ok": True}
 
-# ---------------- Pharmacy (sample inventory) ----------------
+# ---------------- Location Discovery (Nearby Medical Facilities) ----------------
+CATEGORY_MAP = {
+    "pharmacy": ["pharmacy"],
+    "pharmacies": ["pharmacy"],
+    "medical_store": ["pharmacy"],
+    "medical_stores": ["pharmacy"],
+    "hospital": ["hospital"],
+    "hospitals": ["hospital"],
+    "clinic": ["clinic"],
+    "clinics": ["clinic"],
+    "doctor": ["doctors"],
+    "doctors": ["doctors"],
+    "dentist": ["dentist"],
+    "all": ["pharmacy", "hospital", "clinic", "doctors"],
+}
+
+def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calculates distance between two coordinates in meters using the Haversine formula."""
+    R = 6371000.0  # Earth radius in meters
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2.0) ** 2
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+    return round(R * c, 1)
+
+def fetch_latlng_places(lat: float, lon: float, radius: int, category: str, limit: int = 50) -> List[Dict[str, Any]]:
+    """Calls LatLng Places API with backend Server Key and returns places list."""
+    if not LATLNG_SERVER_KEY:
+        logger.warning("LATLNG_SERVER_KEY not configured in backend/.env")
+        return []
+    
+    url = (
+        f"https://api.latlng.work/v1/places/nearby?"
+        f"lat={lat}&lon={lon}&radius={radius}&category={category}&limit={limit}"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "HealthLink/1.0",
+            "X-Api-Key": LATLNG_SERVER_KEY
+        }
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode())
+                return data.get("places", [])
+    except urllib.error.HTTPError as e:
+        logger.error(f"LatLng Places API HTTP error: {e.code} - {e.reason}")
+        if e.code == 429:
+            raise HTTPException(429, "Nearby search is temporarily rate-limited. Please try again in a moment.")
+        elif e.code in (401, 403):
+            logger.error("LatLng API key invalid or unauthorized")
+            raise HTTPException(502, "Location service authentication error.")
+        elif e.code == 400:
+            raise HTTPException(400, "Invalid search parameters sent to location service.")
+        else:
+            raise HTTPException(502, "Error connecting to location service.")
+    except Exception as e:
+        logger.error(f"LatLng API error: {e}")
+        raise HTTPException(502, "Unable to reach location service.")
+    return []
+
+def normalize_place(p: Dict[str, Any], user_lat: float, user_lon: float, default_category: str) -> Optional[Dict[str, Any]]:
+    """Normalizes raw LatLng place to clean frontend format."""
+    p_lat = p.get("lat") or p.get("latitude")
+    p_lon = p.get("lon") or p.get("longitude")
+    if p_lat is None or p_lon is None:
+        return None
+    try:
+        p_lat = float(p_lat)
+        p_lon = float(p_lon)
+    except (ValueError, TypeError):
+        return None
+    
+    # Distance in meters (use provided distance_m or fallback to Haversine)
+    dist = p.get("distance_m") or p.get("distanceMeters")
+    if dist is None:
+        dist = haversine_distance(user_lat, user_lon, p_lat, p_lon)
+    else:
+        try:
+            dist = round(float(dist), 1)
+        except (ValueError, TypeError):
+            dist = haversine_distance(user_lat, user_lon, p_lat, p_lon)
+    
+    # Clean address from locality, region, country
+    locality = p.get("locality") or ""
+    region = p.get("region") or ""
+    country = p.get("country") or ""
+    address_parts = [part.strip() for part in [locality, region, country] if part and part.strip()]
+    address = ", ".join(address_parts) if address_parts else p.get("address", None)
+    
+    cat = p.get("category") or default_category
+    return {
+        "id": str(p.get("id") or uuid.uuid4()),
+        "name": p.get("name") or "Medical Facility",
+        "latitude": p_lat,
+        "longitude": p_lon,
+        "category": cat,
+        "distanceMeters": dist,
+        "address": address,
+        "phone": p.get("phone", None),
+    }
+
+@api.get("/locations/nearby")
+async def get_nearby_locations(
+    lat: float,
+    lon: float,
+    radius: int = 5000,
+    category: str = "pharmacy",
+    user=Depends(get_current_user)
+):
+    """Discovers nearby medical facilities (pharmacies, hospitals, clinics, doctors) using LatLng Places API."""
+    if not (-90.0 <= lat <= 90.0):
+        raise HTTPException(400, "Latitude must be between -90 and 90.")
+    if not (-180.0 <= lon <= 180.0):
+        raise HTTPException(400, "Longitude must be between -180 and 180.")
+    
+    # Clamp radius to supported safe range (500m to 25km)
+    radius = max(500, min(radius, 25000))
+    
+    cat_key = category.lower().strip()
+    target_categories = CATEGORY_MAP.get(cat_key, [cat_key])
+    
+    all_places = []
+    seen_ids = set()
+    
+    for target_cat in target_categories:
+        raw_places = fetch_latlng_places(lat, lon, radius, target_cat, limit=50)
+        for rp in raw_places:
+            np = normalize_place(rp, lat, lon, target_cat)
+            if np and np["id"] not in seen_ids:
+                seen_ids.add(np["id"])
+                all_places.append(np)
+    
+    # Sort results by distance ascending
+    all_places.sort(key=lambda x: x["distanceMeters"])
+    
+    return {
+        "success": True,
+        "center": {"lat": lat, "lon": lon},
+        "radius": radius,
+        "category": category,
+        "places": all_places
+    }
+
+# ---------------- Legacy Pharmacy (Read-only reference) ----------------
 @api.get("/pharmacy")
 async def pharmacy_list(q: Optional[str] = None, user=Depends(get_current_user)):
     inv = await db.pharmacy.find({}, {"_id": 0}).to_list(500)

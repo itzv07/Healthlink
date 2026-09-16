@@ -9,8 +9,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { VideoCamera, Plus, Pill, Heart, Pulse, Calendar, ChartLineUp, Brain, ChatCircleText, Trash, Star } from "@phosphor-icons/react";
+import { VideoCamera, Plus, Pill, Heart, Pulse, Calendar, ChartLineUp, Brain, ChatCircleText, Trash, Star, MapPin, NavigationArrow, ArrowClockwise, Buildings, FirstAid, MagnifyingGlass } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import { getNearbyPlaces } from "@/lib/api";
+import HealthMap from "@/components/maps/HealthMap";
 
 export function PatientOverview() {
   const { user } = useAuth();
@@ -60,7 +62,7 @@ export function PatientOverview() {
           {to:"/patient/ai", title:"AI Symptom Check", icon: Brain, color:"#E2725B"},
           {to:"/patient/mental", title:"Talk to Sage", icon: ChatCircleText, color:"#9CAF88"},
           {to:"/patient/risk", title:"Risk Calculator", icon: ChartLineUp, color:"#2F4F4F"},
-          {to:"/patient/pharmacy", title:"Pharmacy", icon: Pill, color:"#1B3B36"},
+          {to:"/patient/nearby", title:"Nearby Care", icon: MapPin, color:"#1B3B36"},
         ].map(s=>{
           const Icon=s.icon;
           return (
@@ -245,6 +247,16 @@ export function PatientRisk() {
   );
 }
 
+function cleanMessageText(text) {
+  if (!text) return "";
+  return text
+    .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+    .replace(/^[ \t]*#+[ \t]*/gm, "")
+    .replace(/\*{1,3}(.*?)\*{1,3}/g, "$1")
+    .replace(/[*#]/g, "")
+    .trim();
+}
+
 function ChatPanel({ mode, title, placeholder }) {
   const { user } = useAuth();
   const [sessionId] = useState(() => `${mode}-${user.id}`);
@@ -281,7 +293,7 @@ function ChatPanel({ mode, title, placeholder }) {
         {msgs.map(m => (
           <div key={m.id} className={`flex ${m.role==="user"?"justify-end":"justify-start"}`}>
             <div className={`max-w-[80%] px-4 py-2.5 rounded-2xl text-sm ${m.role==="user"?"bg-[#2F4F4F] text-white":"bg-[#E5E0D8]/50"}`}>
-              <pre className="whitespace-pre-wrap font-body">{m.content}</pre>
+              <pre className="whitespace-pre-wrap font-body">{m.role === "assistant" ? cleanMessageText(m.content) : m.content}</pre>
             </div>
           </div>
         ))}
@@ -298,34 +310,365 @@ function ChatPanel({ mode, title, placeholder }) {
 export function PatientAI() { return <ChatPanel mode="symptom" title="AI Symptom Checker" placeholder="Describe your symptoms…"/>; }
 export function PatientMental() { return <ChatPanel mode="mental" title="Sage — Mental Wellness" placeholder="How are you feeling today?"/>; }
 
-export function PatientPharmacy() {
-  const [items, setItems] = useState([]);
-  const [q, setQ] = useState("");
-  const [cart, setCart] = useState([]);
-  useEffect(()=>{ api.get(`/pharmacy${q?`?q=${q}`:""}`).then(r=>setItems(r.data)); },[q]);
+export function PatientNearbyCare() {
+  const [userLocation, setUserLocation] = useState(null);
+  const [locationStatus, setLocationStatus] = useState("idle");
+  const [locationErrorMsg, setLocationErrorMsg] = useState("");
+  const [category, setCategory] = useState("all");
+  const [radius, setRadius] = useState(5000);
+  const [places, setPlaces] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedPlaceId, setSelectedPlaceId] = useState(null);
+  const [mapCenter, setMapCenter] = useState([80.35, 15.82]);
+  const [mapZoom, setMapZoom] = useState(13);
+
+  const searchNearby = async (lat, lon, cat = category, rad = radius) => {
+    setLoading(true);
+    try {
+      const data = await getNearbyPlaces({
+        latitude: lat,
+        longitude: lon,
+        radius: rad,
+        category: cat,
+      });
+      if (data && data.places) {
+        setPlaces(data.places);
+      } else {
+        setPlaces([]);
+      }
+    } catch (err) {
+      const msg = err.response?.data?.detail || "Unable to find facilities near this location.";
+      toast.error(msg);
+      setPlaces([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const requestLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationStatus("unavailable");
+      setLocationErrorMsg("Geolocation is not supported by your browser.");
+      toast.error("Geolocation is not supported by your browser.");
+      return;
+    }
+
+    setLocationStatus("requesting");
+    setLocationErrorMsg("");
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setUserLocation({ lat: latitude, lon: longitude });
+        setMapCenter([longitude, latitude]);
+        setLocationStatus("granted");
+        searchNearby(latitude, longitude, category, radius);
+      },
+      (err) => {
+        let msg = "Location permission is required to find facilities near you.";
+        if (err.code === 1) {
+          msg = "Location permission denied. Searching around default coordinates.";
+          setLocationStatus("denied");
+        } else if (err.code === 2) {
+          msg = "Location position unavailable. Please check your GPS/network settings.";
+          setLocationStatus("unavailable");
+        } else if (err.code === 3) {
+          msg = "Location request timed out.";
+          setLocationStatus("unavailable");
+        }
+        setLocationErrorMsg(msg);
+        toast.warning(msg);
+        searchNearby(mapCenter[1], mapCenter[0], category, radius);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  useEffect(() => {
+    requestLocation();
+  }, []);
+
+  const handleCategoryChange = (newCat) => {
+    setCategory(newCat);
+    const lat = userLocation ? userLocation.lat : mapCenter[1];
+    const lon = userLocation ? userLocation.lon : mapCenter[0];
+    searchNearby(lat, lon, newCat, radius);
+  };
+
+  const handleRadiusChange = (newRad) => {
+    const val = parseInt(newRad, 10);
+    setRadius(val);
+    const lat = userLocation ? userLocation.lat : mapCenter[1];
+    const lon = userLocation ? userLocation.lon : mapCenter[0];
+    searchNearby(lat, lon, category, val);
+  };
+
+  const handleRecenter = () => {
+    if (userLocation) {
+      setMapCenter([userLocation.lon, userLocation.lat]);
+      setMapZoom(14);
+      setSelectedPlaceId(null);
+    } else {
+      requestLocation();
+    }
+  };
+
+  const handleSelectPlace = (place) => {
+    setSelectedPlaceId(place.id);
+    setMapCenter([place.longitude, place.latitude]);
+    setMapZoom(15);
+  };
+
+  const formatDistance = (meters) => {
+    if (meters < 1000) return `${Math.round(meters)} m`;
+    return `${(meters / 1000).toFixed(1)} km`;
+  };
+
+  const CATEGORY_TABS = [
+    { id: "all", label: "All", icon: Buildings },
+    { id: "pharmacy", label: "Pharmacies", icon: Pill },
+    { id: "hospital", label: "Hospitals", icon: FirstAid },
+    { id: "clinic", label: "Clinics", icon: Pulse },
+    { id: "doctors", label: "Doctors", icon: Heart },
+  ];
+
+  const RADIUS_OPTIONS = [
+    { value: 1000, label: "1 km" },
+    { value: 2000, label: "2 km" },
+    { value: 5000, label: "5 km" },
+    { value: 10000, label: "10 km" },
+    { value: 25000, label: "25 km" },
+  ];
+
   return (
-    <div className="space-y-4">
-      <div className="card-flat p-6">
-        <h2 className="font-display text-2xl mb-3">Pharmacy</h2>
-        <Input data-testid="pharmacy-search" placeholder="Search medicines…" value={q} onChange={e=>setQ(e.target.value)}/>
+    <div className="space-y-6" data-testid="nearby-care-page">
+      {/* Header & Location Status */}
+      <div className="card-flat p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 mb-2">
+            <MapPin size={13} weight="bold" />
+            <span>Healthcare Facility Locator</span>
+          </div>
+          <h2 className="font-display text-2xl md:text-3xl text-gray-900">Nearby Medical Facilities</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Discover verified pharmacies, hospitals, clinics, and doctors with live map navigation.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={requestLocation}
+            disabled={locationStatus === "requesting"}
+            className="btn-primary rounded-full flex items-center gap-2 shadow-sm"
+          >
+            <NavigationArrow size={16} weight="bold" className={locationStatus === "requesting" ? "animate-spin" : ""} />
+            <span>{locationStatus === "requesting" ? "Locating…" : "Use My Location"}</span>
+          </Button>
+
+          {userLocation && (
+            <Button
+              variant="outline"
+              onClick={handleRecenter}
+              title="Recenter on my location"
+              className="rounded-full p-2.5 border-[#E5E7EB] hover:bg-gray-50"
+            >
+              <ArrowClockwise size={16} />
+            </Button>
+          )}
+        </div>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {items.map(m => (
-          <div key={m.id} className="card-flat p-5">
-            <div className="overline">{m.category}</div>
-            <div className="font-display text-lg font-semibold mt-1">{m.name}</div>
-            <div className="text-sm text-gray-500 mt-1">Stock: {m.stock} · {m.rx_required?"Rx required":"OTC"}</div>
-            <div className="flex items-center justify-between mt-3">
-              <div className="font-display text-xl">${m.price.toFixed(2)}</div>
-              <Button size="sm" className="btn-primary rounded-full" onClick={()=>{ setCart([...cart,m]); toast.success(`${m.name} added`); }}>Add to Cart</Button>
+
+      {/* Permission Notice if Denied / Unavailable */}
+      {locationErrorMsg && (
+        <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+          <span>⚠️</span>
+          <span>{locationErrorMsg}</span>
+        </div>
+      )}
+
+      {/* Filter Controls Toolbar */}
+      <div className="card-flat p-4 flex flex-wrap items-center justify-between gap-4">
+        {/* Category Tabs */}
+        <div className="flex flex-wrap gap-1.5" role="tablist">
+          {CATEGORY_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => handleCategoryChange(tab.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                  active
+                    ? "bg-[#2F4F4F] text-white shadow-sm"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                }`}
+              >
+                <Icon size={14} weight={active ? "fill" : "regular"} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Radius Selector */}
+        <div className="flex items-center gap-2">
+          <Label className="text-xs text-gray-500 font-medium">Radius:</Label>
+          <div className="flex items-center bg-gray-100 p-1 rounded-full text-xs">
+            {RADIUS_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => handleRadiusChange(opt.value)}
+                className={`px-2.5 py-1 rounded-full font-medium transition-all ${
+                  radius === opt.value
+                    ? "bg-white text-[#2F4F4F] shadow-xs font-bold"
+                    : "text-gray-500 hover:text-gray-900"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Map Section */}
+      <div className="card-flat p-4 overflow-hidden">
+        <HealthMap
+          center={mapCenter}
+          zoom={mapZoom}
+          userLocation={userLocation}
+          places={places}
+          selectedPlaceId={selectedPlaceId}
+          onSelectPlace={handleSelectPlace}
+          className="w-full h-[460px] rounded-xl overflow-hidden border border-[#E5E7EB]"
+        />
+        <div className="flex items-center justify-between mt-3 text-xs text-gray-500 px-1">
+          <span>Click any marker to view facility details and open directions.</span>
+          <span className="font-medium text-emerald-700">
+            {loading ? "Searching facilities…" : `${places.length} facilities found`}
+          </span>
+        </div>
+      </div>
+
+      {/* Facility Cards Grid */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-display text-xl text-gray-900">
+            Nearby Results ({places.length})
+          </h3>
+          <span className="text-xs text-gray-500">
+            Within {radius >= 1000 ? `${radius / 1000} km` : `${radius} m`}
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="card-flat p-5 animate-pulse space-y-3">
+                <div className="h-4 bg-gray-200 rounded w-1/3"></div>
+                <div className="h-6 bg-gray-200 rounded w-3/4"></div>
+                <div className="h-4 bg-gray-200 rounded w-1/2"></div>
+              </div>
+            ))}
+          </div>
+        ) : places.length === 0 ? (
+          <div className="card-flat p-12 text-center">
+            <div className="w-12 h-12 rounded-full bg-gray-100 grid place-items-center mx-auto text-gray-400 text-xl mb-3">
+              🏥
+            </div>
+            <h4 className="font-display text-lg text-gray-700">No medical facilities found</h4>
+            <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">
+              No facilities were found within {radius / 1000} km. Try increasing the search radius to 10 km or 25 km, or change the category filter.
+            </p>
+            <div className="mt-4 flex justify-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => handleRadiusChange(25000)} className="rounded-full">
+                Expand to 25 km
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => handleCategoryChange("all")} className="rounded-full">
+                Show All Categories
+              </Button>
             </div>
           </div>
-        ))}
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {places.map((place) => {
+              const isSelected = place.id === selectedPlaceId;
+              const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${place.latitude},${place.longitude}`;
+
+              return (
+                <div
+                  key={place.id}
+                  onClick={() => handleSelectPlace(place)}
+                  className={`card-flat p-5 flex flex-col justify-between transition-all cursor-pointer border-2 ${
+                    isSelected
+                      ? "border-[#2F4F4F] shadow-md bg-emerald-50/20"
+                      : "border-transparent hover:border-gray-200"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs uppercase font-bold tracking-wider px-2 py-0.5 rounded-md bg-gray-100 text-gray-700">
+                        {place.category === "pharmacy"
+                          ? "💊 Pharmacy"
+                          : place.category === "hospital"
+                          ? "🏥 Hospital"
+                          : place.category === "clinic"
+                          ? "🩺 Clinic"
+                          : "👨‍⚕️ Medical Care"}
+                      </span>
+                      <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                        {formatDistance(place.distanceMeters)} away
+                      </span>
+                    </div>
+
+                    <h4 className="font-display text-lg font-bold text-gray-900 mt-2.5 line-clamp-1">
+                      {place.name}
+                    </h4>
+
+                    {place.address && (
+                      <p className="text-xs text-gray-500 mt-1 flex items-start gap-1">
+                        <MapPin size={13} className="shrink-0 mt-0.5 text-gray-400" />
+                        <span className="line-clamp-2">{place.address}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectPlace(place);
+                      }}
+                      className="rounded-full flex-1 text-xs"
+                    >
+                      View on Map
+                    </Button>
+
+                    <a
+                      href={directionsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-white bg-[#2F4F4F] hover:bg-[#1B3B36] px-3.5 py-1.5 rounded-full transition-colors"
+                    >
+                      <span>Directions</span>
+                      <NavigationArrow size={12} weight="bold" />
+                    </a>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
-      <div className="text-sm text-gray-500">Cart items: {cart.length}</div>
     </div>
   );
 }
+
+// Backward compatibility alias: Pharmacy route seamlessly renders the location discovery locator
+export const PatientPharmacy = PatientNearbyCare;
 
 export function PatientPrescriptions() {
   const [rxs, setRxs] = useState([]);
