@@ -8,7 +8,7 @@ peer-to-peer video consultations, digital prescriptions, health tracking, and mo
 
 ---
 
-## Tech Stack
+## Tech Stack     
 
 - **Backend**: FastAPI + Motor (MongoDB async) + PyJWT + bcrypt + WebSockets
 - **Frontend**: React 19 + React Router 7 + Tailwind + shadcn/ui + Phosphor Icons + Recharts + Sonner
