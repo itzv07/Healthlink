@@ -388,7 +388,10 @@ async def ai_chat(req: ChatReq, user=Depends(get_current_user)):
         contents = []
         for msg in history_docs:
             role = "user" if msg["role"] == "user" else "model"
-            contents.append({"role": role, "parts": [{"text": msg["content"]}]})
+            cnt = msg.get("content", "")
+            if role == "model":
+                cnt = clean_ai_response(cnt)
+            contents.append({"role": role, "parts": [{"text": cnt}]})
         # Call Gemini via official google-genai SDK
         client = genai.Client(api_key=GEMINI_API_KEY)
         response = client.models.generate_content(

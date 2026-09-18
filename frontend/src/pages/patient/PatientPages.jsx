@@ -386,6 +386,7 @@ export function PatientNearbyCare() {
 
   useEffect(() => {
     requestLocation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleCategoryChange = (newCat) => {

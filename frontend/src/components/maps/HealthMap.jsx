@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 const CATEGORY_ICONS = {
@@ -110,18 +110,22 @@ export default function HealthMap({
         mapInstanceRef.current = null;
       }
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const centerLon = center ? center[0] : 80.35;
+  const centerLat = center ? center[1] : 15.82;
   // 2. Update Map Center & Zoom when center changes
   useEffect(() => {
     if (!mapInstanceRef.current || !center) return;
     mapInstanceRef.current.flyTo({
-      center: center,
+      center: [centerLon, centerLat],
       zoom: zoom,
       essential: true,
       speed: 1.2,
     });
-  }, [center[0], center[1], zoom]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centerLon, centerLat, zoom]);
 
   // 3. User Location Marker
   useEffect(() => {
@@ -271,6 +275,7 @@ export default function HealthMap({
 
       markersRef.current.push(marker);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [places, selectedPlaceId]);
 
   return (
